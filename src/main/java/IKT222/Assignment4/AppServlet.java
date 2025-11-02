@@ -28,8 +28,8 @@ import org.mindrot.jbcrypt.BCrypt;
 public class AppServlet extends HttpServlet {
 
   private static final String CONNECTION_URL = "jdbc:sqlite:db.sqlite3";
-  private static final String AUTH_QUERY = "select * from user where username='%s' and password='%s'";
-  private static final String SEARCH_QUERY = "select * from patient where surname like '%s'";
+  private static final String AUTH_QUERY = "SELECT password FROM user WHERE username= ?";
+  private static final String SEARCH_QUERY = "SELECT * FROM patient WHERE surname LIKE ?";
 
   private final Configuration fm = new Configuration(Configuration.VERSION_2_3_28);
   private Connection database;
@@ -100,12 +100,12 @@ public class AppServlet extends HttpServlet {
     }
   }
 
-  // Still vulnerable, allows to compare hash of all users
+
   private boolean authenticated(String username, String password) throws SQLException {
-      String query = "SELECT password FROM user WHERE username='%s'";
-      query = String.format(query, username);
-      try (Statement stmt = database.createStatement();
-           ResultSet rs = stmt.executeQuery(query)) {
+      try {
+          java.sql.PreparedStatement pQuery = database.prepareStatement(AUTH_QUERY);
+          pQuery.setString(1, username);
+          ResultSet rs = pQuery.executeQuery();
 
           while (rs.next()) {
               String storedHash = rs.getString("password");
@@ -114,14 +114,19 @@ public class AppServlet extends HttpServlet {
               }
           }
           return false;
+      } catch (SQLException e) {
+          throw new RuntimeException(e);
       }
   }
 
   private List<Record> searchResults(String surname) throws SQLException {
     List<Record> records = new ArrayList<>();
-    String query = String.format(SEARCH_QUERY, surname);
-    try (Statement stmt = database.createStatement()) {
-      ResultSet results = stmt.executeQuery(query);
+//    String query = String.format(SEARCH_QUERY, surname);
+    java.sql.PreparedStatement pQuery = database.prepareStatement(SEARCH_QUERY);
+    try {
+//      Statement stmt = database.createStatement();
+      pQuery.setString(1, surname);
+      ResultSet results = pQuery.executeQuery();
       while (results.next()) {
         Record rec = new Record();
         rec.setSurname(results.getString(2));
@@ -132,6 +137,8 @@ public class AppServlet extends HttpServlet {
         rec.setDiagnosis(results.getString(7));
         records.add(rec);
       }
+    } catch (SQLException e) {
+        throw new RuntimeException(e);
     }
     return records;
   }

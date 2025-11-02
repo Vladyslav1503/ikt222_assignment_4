@@ -22,6 +22,8 @@ import freemarker.template.Template;
 import freemarker.template.TemplateException;
 import freemarker.template.TemplateExceptionHandler;
 
+import org.mindrot.jbcrypt.BCrypt;
+
 @SuppressWarnings("serial")
 public class AppServlet extends HttpServlet {
 
@@ -36,6 +38,7 @@ public class AppServlet extends HttpServlet {
   public void init() throws ServletException {
     configureTemplateEngine();
     connectToDatabase();
+//    hashAllPasswords();
   }
 
   private void configureTemplateEngine() throws ServletException {
@@ -97,12 +100,21 @@ public class AppServlet extends HttpServlet {
     }
   }
 
+  // Still vulnerable, allows to compare hash of all users
   private boolean authenticated(String username, String password) throws SQLException {
-    String query = String.format(AUTH_QUERY, username, password);
-    try (Statement stmt = database.createStatement()) {
-      ResultSet results = stmt.executeQuery(query);
-      return results.next();
-    }
+      String query = "SELECT password FROM user WHERE username='%s'";
+      query = String.format(query, username);
+      try (Statement stmt = database.createStatement();
+           ResultSet rs = stmt.executeQuery(query)) {
+
+          while (rs.next()) {
+              String storedHash = rs.getString("password");
+              if (checkPassword(password, storedHash)) {
+                  return true;
+              }
+          }
+          return false;
+      }
   }
 
   private List<Record> searchResults(String surname) throws SQLException {
@@ -123,4 +135,39 @@ public class AppServlet extends HttpServlet {
     }
     return records;
   }
+
+  private String hash(String password){
+      String salt = BCrypt.gensalt();
+      return BCrypt.hashpw(password, salt);
+  }
+  private boolean checkPassword(String password, String hash){
+      return BCrypt.checkpw(password, hash);
+  }
+
+  // Called once to hash all passwords in the database
+  private void hashAllPasswords(){
+      String selectSql = "SELECT id, password FROM user";
+      try {
+          Statement selectStmt = database.createStatement();
+          ResultSet rs = selectStmt.executeQuery(selectSql);
+
+          while (rs.next()) {
+
+              int id = rs.getInt("id");
+              String password = rs.getString("password");
+
+              String hashed = hash(password);
+
+              String updateSql = "UPDATE user SET password = '%s' WHERE id = '%d'";
+              updateSql = String.format(updateSql, hashed, id);
+
+              try (Statement updateStmt = database.createStatement()) {
+                  updateStmt.executeUpdate(updateSql);
+              }
+          }
+      } catch (SQLException e) {
+          throw new RuntimeException(e);
+      }
+  }
+
 }
